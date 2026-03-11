@@ -10,13 +10,24 @@
 
 ## Test
 
+Есть unit-тесты (`*.spec.ts`) и e2e-тесты (`test/*.e2e-spec.ts`). E2e ходят в реальную БД (topup, charge, balance, проверка `test_table`).
+
+**Перед e2e поднять БД** (см. `docker-compose.yml`):
+
 ```bash
-# unit tests
-$ npm run test
+docker compose up -d
+```
 
-# e2e tests
-$ npm run test:e2e
+```bash
+# unit-тесты
+npm run test
 
-# test coverage
-$ npm run test:cov
+# e2e-тесты (нужна запущенная БД)
+npm run test:e2e
+
+# unit + e2e одной командой
+npm run test:all
+
+# покрытие
+npm run test:cov
 ```

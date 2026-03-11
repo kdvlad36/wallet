@@ -83,17 +83,11 @@ export class PayService {
     wallet.balance = Number(wallet.balance) + dto.amount;
     await manager.save(Wallet, wallet);
 
-    const operation = await manager.save(
-      WalletOperation,
-      manager.create(WalletOperation, {
-        type: 'topup',
-        amount: dto.amount,
-        reason: dto.reason,
-        idempotencyKey: dto.idempotencyKey,
-        balanceAfter: wallet.balance,
-        wallet,
-      }),
-    );
+    const operation = await this.saveWalletOperation(manager, wallet, 'topup', {
+      amount: dto.amount,
+      reason: dto.reason,
+      idempotencyKey: dto.idempotencyKey,
+    });
 
     return this.toResult(wallet, operation);
   }
@@ -140,16 +134,15 @@ export class PayService {
     wallet.balance = balance - dto.amount;
     await manager.save(Wallet, wallet);
 
-    const operation = await manager.save(
-      WalletOperation,
-      manager.create(WalletOperation, {
-        type: 'charge',
+    const operation = await this.saveWalletOperation(
+      manager,
+      wallet,
+      'charge',
+      {
         amount: dto.amount,
         reason: dto.reason,
         idempotencyKey: dto.idempotencyKey,
-        balanceAfter: wallet.balance,
-        wallet,
-      }),
+      },
     );
 
     return this.toResult(wallet, operation);
@@ -205,11 +198,7 @@ export class PayService {
   private mapOperationsToDtos(
     operations: WalletOperation[],
   ): WalletOperationDto[] {
-    const result: WalletOperationDto[] = [];
-    for (const op of operations) {
-      result.push(this.toOperationDto(op));
-    }
-    return result;
+    return operations.map((op) => this.toOperationDto(op));
   }
 
   /** Маппинг одной операции entity → DTO. */
@@ -229,12 +218,28 @@ export class PayService {
     manager: EntityManager,
     idempotencyKey: string,
   ): Promise<WalletOperation | null> {
-    const operation = await manager.findOne(WalletOperation, {
+    return manager.findOne(WalletOperation, {
       where: { idempotencyKey },
       relations: ['wallet'],
     });
+  }
 
-    return operation;
+  /** Создаёт и сохраняет запись операции (topup/charge). */
+  private async saveWalletOperation(
+    manager: EntityManager,
+    wallet: Wallet,
+    type: 'topup' | 'charge',
+    payload: { amount: number; reason: string; idempotencyKey: string },
+  ): Promise<WalletOperation> {
+    const operation = manager.create(WalletOperation, {
+      type,
+      amount: payload.amount,
+      reason: payload.reason,
+      idempotencyKey: payload.idempotencyKey,
+      balanceAfter: wallet.balance,
+      wallet,
+    });
+    return manager.save(WalletOperation, operation);
   }
 
   /** Сумма списаний за текущие календарные сутки (UTC). */
@@ -299,14 +304,7 @@ export class PayService {
       userId: wallet.userId,
       currency: wallet.currency,
       balance: Number(wallet.balance),
-      operation: {
-        type: op.type,
-        amount: Number(op.amount),
-        reason: op.reason,
-        idempotencyKey: op.idempotencyKey,
-        createdAt: op.createdAt.toISOString(),
-        balanceAfter: Number(op.balanceAfter),
-      },
+      operation: this.toOperationDto(op),
     };
   }
 }
