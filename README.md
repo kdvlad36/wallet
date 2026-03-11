@@ -43,17 +43,21 @@ npm run start
 
 ### Скриншоты
 
+Тест апи в Свагере
+
+![swagger](docs/swagger.png)
+
 Подключение в DBeaver: две БД — `wallet` (прод) и `wallet_test` (тесты):
 
-![wallet и wallet_test](docs/Снимок экрана 2026-03-11 в 18.25.19.png)
+![db](docs/db.png)
 
 Таблица `wallets` в БД `wallet_test` (данные e2e-тестов):
 
-![wallets в wallet_test](docs/Снимок экрана 2026-03-11 в 18.25.31.png)
+![wallets](docs/wallets.png)
 
 Таблица `wallet_operations` в БД `wallet_test`:
 
-![wallet_operations в wallet_test](docs/Снимок экрана 2026-03-11 в 18.25.33.png)
+![wallet_operations](docs/wallet_operations.png)
 
 ## Test
 
