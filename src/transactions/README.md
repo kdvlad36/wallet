@@ -1,10 +1,10 @@
-# PayModule
+# TransactionsModule
 
 ## 1. Назначение
 Модуль отвечает за операции кошелька: пополнение, списание, проверку баланса и получение последних операций пользователя.
 
 ## 2. Зачем существует
-Выделен для изоляции бизнес-логики кошелька, идемпотентности и лимитов списания от остального приложения. Несмотря на техническое имя `PayModule`, модуль описывает домен wallet.
+Выделен для изоляции бизнес-логики кошелька, идемпотентности и лимитов списания от остального приложения. Несмотря на техническое имя `TransactionsModule`, модуль описывает домен wallet.
 
 **Ограничение по ТЗ:** кошелёк не мультивалютный. В `GET /balance` параметр `currency` убран — баланс и операции возвращаются по `userId` и `limit` (один кошелёк на пользователя). В topup/charge `currency` сохранён в запросе для совместимости с хранением (сущность Wallet по-прежнему содержит currency).
 
@@ -52,9 +52,9 @@
 ## 6. Публичный API
 
 ### Service
-- `PayService.topup(topupDto: TopupDto): WalletOperationResultDto`
-- `PayService.charge(chargeDto: ChargeDto): WalletOperationResultDto`
-- `PayService.getBalance(getBalanceDto: GetBalanceDto): BalanceResponseDto`
+- `TransactionsService.topup(topupDto: TopupDto): WalletOperationResultDto`
+- `TransactionsService.charge(chargeDto: ChargeDto): WalletOperationResultDto`
+- `TransactionsService.getBalance(getBalanceDto: GetBalanceDto): BalanceResponseDto`
 
 ### Controller
 - `POST /topup`
@@ -76,7 +76,7 @@
 
 - Общее SQL-хранилище проекта на MySQL.
 - Конфигурация подключения из `src/config/database.config.ts`.
-- `AppModule` подключает `PayModule` как feature-модуль.
+- `AppModule` подключает `TransactionsModule` как feature-модуль.
 
 ---
 
