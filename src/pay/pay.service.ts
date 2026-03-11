@@ -1,23 +1,23 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource, EntityManager, QueryRunner } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { BalanceResponseDto } from './dto/balance-response.dto';
 import { ChargeDto } from './dto/charge.dto';
 import { GetBalanceDto } from './dto/get-balance.dto';
 import { TopupDto } from './dto/topup.dto';
-import { WalletAmountOperationDto } from './dto/wallet-amount-operation.dto';
-import {
-  WalletOperationDto,
-  WalletOperationType,
-} from './dto/wallet-operation.dto';
+import { WalletOperationDto } from './dto/wallet-operation.dto';
 import { WalletOperationResultDto } from './dto/wallet-operation-result.dto';
 import { Wallet } from './entities/wallet.entity';
 import { WalletOperation } from './entities/wallet-operation.entity';
+import { InsufficientFundsException } from './errors/insufficient-funds.exception';
+import { LimitExceededException } from './errors/limit-exceeded.exception';
+
+const DAILY_CHARGE_LIMIT = 10_000;
 
 /**
  * Доменный сервис кошелька.
  *
  * Управляет балансом пользователя: пополнение, списание, чтение.
- * Все мутации выполняются в транзакции с pessimistic write lock.
+ * Операции topup и charge выполняются в транзакции с pessimistic write lock.
  */
 @Injectable()
 export class PayService {
@@ -84,18 +84,147 @@ export class PayService {
     return this.toResult(wallet, operation);
   }
 
-  /** Списывает средства с кошелька. Stub — будет реализован. */
-  charge(chargeDto: ChargeDto): WalletOperationResultDto {
-    return this.buildStubResult('charge', chargeDto, 0);
+  /**
+   * Списывает средства с кошелька.
+   *
+   * Идемпотентно по `idempotencyKey`.
+   * Проверяет достаточность баланса и дневной лимит списаний.
+   */
+  async charge(dto: ChargeDto): Promise<WalletOperationResultDto> {
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+
+    try {
+      const result = await this.executeCharge(dto, queryRunner.manager);
+      await queryRunner.commitTransaction();
+
+      return result;
+    } catch (error) {
+      await queryRunner.rollbackTransaction();
+      throw error;
+    } finally {
+      await queryRunner.release();
+    }
   }
 
-  /** Возвращает баланс и последние N операций. Stub — будет реализован. */
-  getBalance(getBalanceDto: GetBalanceDto): BalanceResponseDto {
+  /** Бизнес-логика charge внутри транзакции. */
+  private async executeCharge(
+    dto: ChargeDto,
+    manager: EntityManager,
+  ): Promise<WalletOperationResultDto> {
+    const existing = await this.findByIdempotencyKey(
+      manager,
+      dto.idempotencyKey,
+    );
+    if (existing) {
+      return this.toResult(existing.wallet, existing);
+    }
+
+    const wallet = await this.findOrCreateWallet(
+      manager,
+      dto.userId,
+      dto.currency,
+    );
+
+    const balance = Number(wallet.balance);
+    if (balance < dto.amount) {
+      throw new InsufficientFundsException(dto.userId, dto.currency);
+    }
+
+    const dailyTotal = await this.getDailyChargeTotal(manager, wallet.id);
+    if (dailyTotal + dto.amount > DAILY_CHARGE_LIMIT) {
+      throw new LimitExceededException(dto.userId, dto.currency);
+    }
+
+    wallet.balance = balance - dto.amount;
+    await manager.save(Wallet, wallet);
+
+    const operation = await manager.save(
+      WalletOperation,
+      manager.create(WalletOperation, {
+        type: 'charge',
+        amount: dto.amount,
+        reason: dto.reason,
+        idempotencyKey: dto.idempotencyKey,
+        balanceAfter: wallet.balance,
+        wallet,
+      }),
+    );
+
+    return this.toResult(wallet, operation);
+  }
+
+  /**
+   * Возвращает текущий баланс и последние N операций
+   * в обратном хронологическом порядке.
+   *
+   * Читает баланс и операции в одной read-транзакции
+   * для консистентного снимка.
+   */
+  async getBalance(dto: GetBalanceDto): Promise<BalanceResponseDto> {
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    await queryRunner.startTransaction('REPEATABLE READ');
+
+    try {
+      const result = await this.executeGetBalance(dto, queryRunner.manager);
+      await queryRunner.commitTransaction();
+
+      return result;
+    } catch (error) {
+      await queryRunner.rollbackTransaction();
+      throw error;
+    } finally {
+      await queryRunner.release();
+    }
+  }
+
+  /** Бизнес-логика getBalance внутри транзакции. */
+  private async executeGetBalance(
+    dto: GetBalanceDto,
+    manager: EntityManager,
+  ): Promise<BalanceResponseDto> {
+    const wallet = await manager.findOne(Wallet, {
+      where: { userId: dto.userId, currency: dto.currency },
+    });
+
+    if (!wallet) {
+      return {
+        userId: dto.userId,
+        currency: dto.currency,
+        balance: 0,
+        operations: [],
+      };
+    }
+
+    const operations = await manager.find(WalletOperation, {
+      where: { wallet: { id: wallet.id } },
+      order: { createdAt: 'DESC' },
+      take: dto.limit,
+    });
+
+    const mappedOperations = operations.map(
+      this.toOperationDto,
+    );
+
     return {
-      userId: getBalanceDto.userId,
-      currency: getBalanceDto.currency,
-      balance: 0,
-      operations: [],
+      userId: wallet.userId,
+      currency: wallet.currency,
+      balance: Number(wallet.balance),
+      operations: mappedOperations,
+    };
+  }
+
+  /** Маппинг одной операции entity → DTO. */
+  private toOperationDto(op: WalletOperation): WalletOperationDto {
+    return {
+      type: op.type,
+      amount: Number(op.amount),
+      reason: op.reason,
+      idempotencyKey: op.idempotencyKey,
+      createdAt: op.createdAt.toISOString(),
+      balanceAfter: Number(op.balanceAfter),
     };
   }
 
@@ -110,6 +239,25 @@ export class PayService {
     });
 
     return operation;
+  }
+
+  /** Сумма списаний за текущие календарные сутки (UTC). */
+  private async getDailyChargeTotal(
+    manager: EntityManager,
+    walletId: number,
+  ): Promise<number> {
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+
+    const { total } = await manager
+      .createQueryBuilder(WalletOperation, 'op')
+      .select('COALESCE(SUM(op.amount), 0)', 'total')
+      .where('op.walletId = :walletId', { walletId })
+      .andWhere('op.type = :type', { type: 'charge' })
+      .andWhere('op.createdAt >= :today', { today })
+      .getRawOne();
+
+    return Number(total);
   }
 
   /** Находит кошелёк с блокировкой FOR UPDATE или создаёт новый. */
@@ -150,29 +298,6 @@ export class PayService {
         createdAt: op.createdAt.toISOString(),
         balanceAfter: Number(op.balanceAfter),
       },
-    };
-  }
-
-  /** Временная заглушка для формирования DTO без БД. */
-  private buildStubResult(
-    type: WalletOperationType,
-    operationDto: WalletAmountOperationDto,
-    balance: number,
-  ): WalletOperationResultDto {
-    const operation: WalletOperationDto = {
-      type,
-      amount: operationDto.amount,
-      reason: operationDto.reason,
-      idempotencyKey: operationDto.idempotencyKey,
-      createdAt: new Date().toISOString(),
-      balanceAfter: balance,
-    };
-
-    return {
-      userId: operationDto.userId,
-      currency: operationDto.currency,
-      balance,
-      operation,
     };
   }
 }
