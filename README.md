@@ -8,9 +8,11 @@
 
 **Упрощение по ТЗ:** кошелёк считается не мультивалютным. В `GET /balance` убран параметр `currency` — баланс запрашивается только по `userId` и `limit` (последние N операций). Соответствие формулировке ТЗ: «GET /balance?userId=…&limit=N».
 
+**Swagger:** после `npm run start` документация API доступна по `GET http://localhost:3000/api`.
+
 ## Test
 
-Есть unit-тесты (`*.spec.ts`) и e2e-тесты (`test/*.e2e-spec.ts`). E2e ходят в реальную БД (topup, charge, balance, проверка `test_table`).
+Есть unit-тесты (`*.spec.ts`) и e2e-тесты (`test/*.e2e-spec.ts`, `src/transactions/tests/*.e2e-spec.ts`). E2e ходят в реальную БД (topup, charge, balance, проверка `test_table`).
 
 **Перед e2e поднять БД** (см. `docker-compose.yml`):
 

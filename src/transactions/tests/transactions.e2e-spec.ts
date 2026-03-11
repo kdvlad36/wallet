@@ -224,5 +224,35 @@ describe('TransactionsController (e2e)', () => {
       expect(res.body.code).toBe('INSUFFICIENT_FUNDS');
       expect(res.body.message).toContain(userId);
     });
+
+    it('должен вернуть 422 LIMIT_EXCEEDED при превышении дневного лимита списаний (10_000)', async () => {
+      const topupBody = validTopupBody({ amount: 20_000 });
+      await request(app.getHttpServer()).post('/topup').send(topupBody).expect(201);
+
+      await request(app.getHttpServer())
+        .post('/charge')
+        .send({
+          userId: topupBody.userId,
+          currency: topupBody.currency,
+          idempotencyKey: `charge-limit-1-${Date.now()}`,
+          reason: 'e2e limit',
+          amount: 10_000,
+        })
+        .expect(201);
+
+      const res = await request(app.getHttpServer())
+        .post('/charge')
+        .send({
+          userId: topupBody.userId,
+          currency: topupBody.currency,
+          idempotencyKey: `charge-limit-2-${Date.now()}`,
+          reason: 'e2e limit',
+          amount: 1,
+        })
+        .expect(422);
+
+      expect(res.body.code).toBe('LIMIT_EXCEEDED');
+      expect(res.body.message).toContain(topupBody.userId);
+    });
   });
 });
