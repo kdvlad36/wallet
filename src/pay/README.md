@@ -6,6 +6,8 @@
 ## 2. Зачем существует
 Выделен для изоляции бизнес-логики кошелька, идемпотентности и лимитов списания от остального приложения. Несмотря на техническое имя `PayModule`, модуль описывает домен wallet.
 
+**Ограничение по ТЗ:** кошелёк не мультивалютный. В `GET /balance` параметр `currency` убран — баланс и операции возвращаются по `userId` и `limit` (один кошелёк на пользователя). В topup/charge `currency` сохранён в запросе для совместимости с хранением (сущность Wallet по-прежнему содержит currency).
+
 ---
 
 ## 3. Область ответственности
@@ -42,7 +44,7 @@
 - Исключает гонки при конкурентных изменениях одного кошелька за счет атомарной обработки операции.
 - Не допускает отрицательный баланс ни при каких конкурентных сценариях.
 - Хранит бизнес-логику только в сервисах; контроллеры выполняют только прием и возврат данных.
-- Валидирует входные DTO: `userId`, `currency`, `idempotencyKey`, `reason`, `amount > 0`.
+- Валидирует входные DTO: для topup/charge — `userId`, `currency`, `idempotencyKey`, `reason`, `amount > 0`; для balance — `userId`, `limit >= 1`.
 - Покрывается unit-тестами для успешных сценариев, повторов по `idempotencyKey`, нехватки средств и превышения лимита.
 
 ---
@@ -62,7 +64,7 @@
 ### Request DTO
 - `TopupDto`: `userId`, `currency`, `idempotencyKey`, `reason`, `amount > 0`
 - `ChargeDto`: `userId`, `currency`, `idempotencyKey`, `reason`, `amount > 0`
-- `GetBalanceDto`: `userId`, `currency`, `limit >= 1` для количества последних операций
+- `GetBalanceDto`: `userId`, `limit >= 1` (без `currency` — кошелёк не мультивалютный)
 
 ### Response DTO
 - `WalletOperationResultDto`: `userId`, `currency`, `balance`, `operation`

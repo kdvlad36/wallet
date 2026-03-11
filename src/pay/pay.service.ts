@@ -169,19 +169,19 @@ export class PayService {
     );
   }
 
-  /** Бизнес-логика getBalance внутри транзакции. */
+  /** Бизнес-логика getBalance внутри транзакции. Кошелёк не мультивалютный — ищем по userId. */
   private async executeGetBalance(
     dto: GetBalanceDto,
     manager: EntityManager,
   ): Promise<BalanceResponseDto> {
     const wallet = await manager.findOne(Wallet, {
-      where: { userId: dto.userId, currency: dto.currency },
+      where: { userId: dto.userId },
     });
 
     if (!wallet) {
       return {
         userId: dto.userId,
-        currency: dto.currency,
+        currency: '',
         balance: 0,
         operations: [],
       };
