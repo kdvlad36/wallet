@@ -229,7 +229,7 @@ export class TransactionsService {
     manager: EntityManager,
     wallet: Wallet,
     type: 'topup' | 'charge',
-    transactionsload: {
+    payload: {
       amount: number;
       reason: string;
       idempotencyKey: string;
@@ -237,9 +237,9 @@ export class TransactionsService {
   ): Promise<WalletOperation> {
     const operation = manager.create(WalletOperation, {
       type,
-      amount: transactionsload.amount,
-      reason: transactionsload.reason,
-      idempotencyKey: transactionsload.idempotencyKey,
+      amount: payload.amount,
+      reason: payload.reason,
+      idempotencyKey: payload.idempotencyKey,
       balanceAfter: wallet.balance,
       wallet,
     });
