@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
+import { QueryFailedError } from 'typeorm';
 import { BalanceResponseDto } from './dto/balance-response.dto';
 import { ChargeDto } from './dto/charge.dto';
 import { GetBalanceDto } from './dto/get-balance.dto';
@@ -12,6 +13,9 @@ import { InsufficientFundsException } from './errors/insufficient-funds.exceptio
 import { LimitExceededException } from './errors/limit-exceeded.exception';
 
 const DAILY_CHARGE_LIMIT = 10_000;
+
+/** Код ошибки MySQL при нарушении уникального ключа (ER_DUP_ENTRY). */
+const MYSQL_DUPLICATE_ENTRY_ERRNO = 1062;
 
 /**
  * Доменный сервис кошелька.
@@ -276,10 +280,23 @@ export class PayService {
       return wallet;
     }
 
-    const created = manager.create(Wallet, { userId, currency, balance: 0 });
-    const saved = await manager.save(Wallet, created);
+    try {
+      const created = manager.create(Wallet, { userId, currency, balance: 0 });
+      return await manager.save(Wallet, created);
+    } catch (error) {
+      if (this.isDuplicateKeyError(error)) {
+        return this.findOrCreateWallet(manager, userId, currency);
+      }
+      throw error;
+    }
+  }
 
-    return saved;
+  private isDuplicateKeyError(error: unknown): boolean {
+    if (!(error instanceof QueryFailedError)) {
+      return false;
+    }
+    const driverError = error.driverError as { errno?: number } | undefined;
+    return driverError?.errno === MYSQL_DUPLICATE_ENTRY_ERRNO;
   }
 
   /** Маппинг entity → response DTO. Конвертирует decimal-строки в number. */

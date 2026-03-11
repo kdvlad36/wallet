@@ -7,61 +7,69 @@ import { LimitExceededException } from '../errors/limit-exceeded.exception';
 const NOW = new Date('2026-03-11T12:00:00Z');
 
 function createMockQueryBuilder(dailyTotal = 0) {
-  const qb = {
+  return {
     select: jest.fn().mockReturnThis(),
     where: jest.fn().mockReturnThis(),
     andWhere: jest.fn().mockReturnThis(),
-    getRawOne: jest.fn().mockResolvedValue({ total: dailyTotal }),
+    getRawOne: jest.fn().mockResolvedValue({ total: String(dailyTotal) }),
   };
-
-  return qb;
 }
 
-function createMockManager(dailyTotal = 0): EntityManager {
-  const manager: Partial<EntityManager> = {
+function createMockManager(dailyTotal = 0): jest.Mocked<EntityManager> {
+  const manager = {
     findOne: jest.fn().mockResolvedValue(null),
-    create: jest.fn().mockImplementation(function (_entity, data) {
-      return { ...data };
-    }),
-    save: jest.fn().mockImplementation(function (_entity, data) {
-      return data;
-    }),
+    find: jest.fn().mockResolvedValue([]),
+    create: jest.fn().mockImplementation((_entity: unknown, data: object) => ({
+      ...data,
+    })),
+    save: jest
+      .fn()
+      .mockImplementation((_entity: unknown, data: object) =>
+        Promise.resolve(data),
+      ),
     createQueryBuilder: jest
       .fn()
       .mockReturnValue(createMockQueryBuilder(dailyTotal)),
   };
-
-  return manager as EntityManager;
+  return manager as unknown as jest.Mocked<EntityManager>;
 }
 
-function createMockDataSource(manager: EntityManager): Partial<DataSource> {
+function createMockQueryRunner(manager: jest.Mocked<EntityManager>) {
   return {
-    createQueryRunner: jest.fn().mockReturnValue({
-      connect: jest.fn().mockResolvedValue(undefined),
-      startTransaction: jest.fn().mockResolvedValue(undefined),
-      commitTransaction: jest.fn().mockResolvedValue(undefined),
-      rollbackTransaction: jest.fn().mockResolvedValue(undefined),
-      release: jest.fn().mockResolvedValue(undefined),
-      manager,
-    }),
+    connect: jest.fn().mockResolvedValue(undefined),
+    startTransaction: jest.fn().mockResolvedValue(undefined),
+    commitTransaction: jest.fn().mockResolvedValue(undefined),
+    rollbackTransaction: jest.fn().mockResolvedValue(undefined),
+    release: jest.fn().mockResolvedValue(undefined),
+    manager,
+  };
+}
+
+function createMockDataSource(manager: jest.Mocked<EntityManager>) {
+  const queryRunner = createMockQueryRunner(manager);
+  return {
+    createQueryRunner: jest.fn().mockReturnValue(queryRunner),
   };
 }
 
 describe('PayService', () => {
   let service: PayService;
-  let manager: EntityManager;
+  let manager: jest.Mocked<EntityManager>;
+  let dataSource: { createQueryRunner: jest.Mock };
 
   beforeEach(async () => {
     manager = createMockManager();
+    dataSource = createMockDataSource(manager);
 
     const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        PayService,
-        { provide: DataSource, useValue: createMockDataSource(manager) },
-      ],
+      providers: [PayService, { provide: DataSource, useValue: dataSource }],
     }).compile();
 
     service = module.get<PayService>(PayService);
+  });
+
+  afterEach(() => {
+    jest.clearAllMocks();
   });
 
   it('should be defined', () => {
@@ -69,37 +77,44 @@ describe('PayService', () => {
   });
 
   describe('topup', () => {
-    it('creates wallet and returns topup result', async () => {
-      (manager.save as jest.Mock)
-        .mockResolvedValueOnce({
-          id: 1,
-          userId: 'user-1',
-          currency: 'USD',
-          balance: 0,
-        })
-        .mockResolvedValueOnce({
-          id: 1,
-          userId: 'user-1',
-          currency: 'USD',
-          balance: 100,
-        })
-        .mockResolvedValueOnce({
-          type: 'topup',
-          amount: 100,
-          reason: 'manual topup',
-          idempotencyKey: 'topup-1',
-          balanceAfter: 100,
-          createdAt: NOW,
-        });
-
-      const result = await service.topup({
+    it('должен создавать кошелёк и операцию topup при валидных данных', async () => {
+      // Arrange
+      const dto = {
         userId: 'user-1',
         currency: 'USD',
         idempotencyKey: 'topup-1',
         reason: 'manual topup',
         amount: 100,
-      });
+      };
+      (manager.findOne as jest.Mock)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null);
+      (manager.save as jest.Mock)
+        .mockResolvedValueOnce({
+          id: 1,
+          userId: dto.userId,
+          currency: dto.currency,
+          balance: 0,
+        })
+        .mockResolvedValueOnce({
+          id: 1,
+          userId: dto.userId,
+          currency: dto.currency,
+          balance: 100,
+        })
+        .mockResolvedValueOnce({
+          type: 'topup',
+          amount: 100,
+          reason: dto.reason,
+          idempotencyKey: dto.idempotencyKey,
+          balanceAfter: 100,
+          createdAt: NOW,
+        });
 
+      // Act
+      const result = await service.topup(dto);
+
+      // Assert
       expect(result).toMatchObject({
         userId: 'user-1',
         currency: 'USD',
@@ -113,9 +128,18 @@ describe('PayService', () => {
         },
       });
       expect(typeof result.operation.createdAt).toBe('string');
+      expect(manager.save).toHaveBeenCalledTimes(3);
     });
 
-    it('returns cached result on duplicate idempotencyKey', async () => {
+    it('должен возвращать кэшированный результат при повторном idempotencyKey', async () => {
+      // Arrange
+      const dto = {
+        userId: 'user-1',
+        currency: 'USD',
+        idempotencyKey: 'dup-key',
+        reason: 'dup',
+        amount: 50,
+      };
       const cachedOp = {
         type: 'topup',
         amount: 50,
@@ -125,24 +149,51 @@ describe('PayService', () => {
         createdAt: NOW,
         wallet: { userId: 'user-1', currency: 'USD', balance: 50 },
       };
-
       (manager.findOne as jest.Mock).mockResolvedValueOnce(cachedOp);
 
-      const result = await service.topup({
-        userId: 'user-1',
-        currency: 'USD',
-        idempotencyKey: 'dup-key',
-        reason: 'dup',
-        amount: 50,
-      });
+      // Act
+      const result = await service.topup(dto);
 
+      // Assert
       expect(result.balance).toBe(50);
       expect(manager.save).not.toHaveBeenCalled();
+    });
+
+    it('должен откатывать транзакцию и пробрасывать ошибку при сбое', async () => {
+      // Arrange
+      const dto = {
+        userId: 'user-1',
+        currency: 'USD',
+        idempotencyKey: 'fail-key',
+        reason: 'test',
+        amount: 10,
+      };
+      (manager.findOne as jest.Mock).mockResolvedValueOnce(null);
+      (manager.findOne as jest.Mock).mockRejectedValueOnce(
+        new Error('DB error'),
+      );
+
+      const queryRunner = dataSource.createQueryRunner();
+      const rollbackSpy = queryRunner.rollbackTransaction as jest.Mock;
+      const releaseSpy = queryRunner.release as jest.Mock;
+
+      // Act & Assert
+      await expect(service.topup(dto)).rejects.toThrow('DB error');
+      expect(rollbackSpy).toHaveBeenCalledTimes(1);
+      expect(releaseSpy).toHaveBeenCalledTimes(1);
     });
   });
 
   describe('charge', () => {
-    it('deducts amount and returns charge result', async () => {
+    it('должен списывать сумму и возвращать результат при достаточном балансе', async () => {
+      // Arrange
+      const dto = {
+        userId: 'user-1',
+        currency: 'USD',
+        idempotencyKey: 'charge-1',
+        reason: 'purchase',
+        amount: 25,
+      };
       (manager.findOne as jest.Mock)
         .mockResolvedValueOnce(null)
         .mockResolvedValueOnce({
@@ -151,7 +202,6 @@ describe('PayService', () => {
           currency: 'USD',
           balance: 500,
         });
-
       (manager.save as jest.Mock)
         .mockResolvedValueOnce({
           id: 1,
@@ -168,14 +218,10 @@ describe('PayService', () => {
           createdAt: NOW,
         });
 
-      const result = await service.charge({
-        userId: 'user-1',
-        currency: 'USD',
-        idempotencyKey: 'charge-1',
-        reason: 'purchase',
-        amount: 25,
-      });
+      // Act
+      const result = await service.charge(dto);
 
+      // Assert
       expect(result).toMatchObject({
         userId: 'user-1',
         currency: 'USD',
@@ -189,7 +235,15 @@ describe('PayService', () => {
       });
     });
 
-    it('throws INSUFFICIENT_FUNDS when balance is too low', async () => {
+    it('должен бросать InsufficientFundsException при недостатке средств', async () => {
+      // Arrange
+      const dto = {
+        userId: 'user-1',
+        currency: 'USD',
+        idempotencyKey: 'charge-low',
+        reason: 'purchase',
+        amount: 50,
+      };
       (manager.findOne as jest.Mock)
         .mockResolvedValueOnce(null)
         .mockResolvedValueOnce({
@@ -199,25 +253,20 @@ describe('PayService', () => {
           balance: 10,
         });
 
-      await expect(
-        service.charge({
-          userId: 'user-1',
-          currency: 'USD',
-          idempotencyKey: 'charge-low',
-          reason: 'purchase',
-          amount: 50,
-        }),
-      ).rejects.toThrow(InsufficientFundsException);
+      // Act & Assert
+      await expect(service.charge(dto)).rejects.toThrow(
+        InsufficientFundsException,
+      );
+      expect(manager.save).not.toHaveBeenCalled();
     });
 
-    it('throws LIMIT_EXCEEDED when daily limit is breached', async () => {
+    it('должен бросать LimitExceededException при превышении дневного лимита', async () => {
+      // Arrange
       const managerWithHighDaily = createMockManager(9990);
       const ds = createMockDataSource(managerWithHighDaily);
-
       const module: TestingModule = await Test.createTestingModule({
         providers: [PayService, { provide: DataSource, useValue: ds }],
       }).compile();
-
       const svc = module.get<PayService>(PayService);
 
       (managerWithHighDaily.findOne as jest.Mock)
@@ -229,18 +278,27 @@ describe('PayService', () => {
           balance: 50_000,
         });
 
-      await expect(
-        svc.charge({
-          userId: 'user-1',
-          currency: 'USD',
-          idempotencyKey: 'charge-limit',
-          reason: 'purchase',
-          amount: 20,
-        }),
-      ).rejects.toThrow(LimitExceededException);
+      const dto = {
+        userId: 'user-1',
+        currency: 'USD',
+        idempotencyKey: 'charge-limit',
+        reason: 'purchase',
+        amount: 20,
+      };
+
+      // Act & Assert
+      await expect(svc.charge(dto)).rejects.toThrow(LimitExceededException);
     });
 
-    it('returns cached result on duplicate idempotencyKey', async () => {
+    it('должен возвращать кэшированный результат при повторном idempotencyKey', async () => {
+      // Arrange
+      const dto = {
+        userId: 'user-1',
+        currency: 'USD',
+        idempotencyKey: 'charge-dup',
+        reason: 'purchase',
+        amount: 25,
+      };
       const cachedOp = {
         type: 'charge',
         amount: 25,
@@ -250,49 +308,97 @@ describe('PayService', () => {
         createdAt: NOW,
         wallet: { userId: 'user-1', currency: 'USD', balance: 475 },
       };
-
       (manager.findOne as jest.Mock).mockResolvedValueOnce(cachedOp);
 
-      const result = await service.charge({
-        userId: 'user-1',
-        currency: 'USD',
-        idempotencyKey: 'charge-dup',
-        reason: 'purchase',
-        amount: 25,
-      });
+      // Act
+      const result = await service.charge(dto);
 
+      // Assert
       expect(result.balance).toBe(475);
       expect(manager.save).not.toHaveBeenCalled();
+    });
+
+    it('должен разрешать списание при dailyTotal + amount равном лимиту 10000', async () => {
+      // Arrange: уже списано 9975, списываем 25 — итого 10000
+      const managerAtLimit = createMockManager(9975);
+      const ds = createMockDataSource(managerAtLimit);
+      const module: TestingModule = await Test.createTestingModule({
+        providers: [PayService, { provide: DataSource, useValue: ds }],
+      }).compile();
+      const svc = module.get<PayService>(PayService);
+
+      (managerAtLimit.findOne as jest.Mock)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          id: 1,
+          userId: 'user-1',
+          currency: 'USD',
+          balance: 1000,
+        });
+      (managerAtLimit.save as jest.Mock)
+        .mockResolvedValueOnce({
+          id: 1,
+          userId: 'user-1',
+          currency: 'USD',
+          balance: 975,
+        })
+        .mockResolvedValueOnce({
+          type: 'charge',
+          amount: 25,
+          reason: 'purchase',
+          idempotencyKey: 'charge-edge',
+          balanceAfter: 975,
+          createdAt: NOW,
+        });
+
+      const dto = {
+        userId: 'user-1',
+        currency: 'USD',
+        idempotencyKey: 'charge-edge',
+        reason: 'purchase',
+        amount: 25,
+      };
+
+      // Act
+      const result = await svc.charge(dto);
+
+      // Assert
+      expect(result.balance).toBe(975);
+      expect(managerAtLimit.save).toHaveBeenCalledTimes(2);
     });
   });
 
   describe('getBalance', () => {
-    it('returns zero balance when wallet does not exist', async () => {
-      const result = await service.getBalance({
-        userId: 'user-1',
-        currency: 'USD',
-        limit: 5,
-      });
+    it('должен возвращать balance 0 и пустой массив операций при отсутствии кошелька', async () => {
+      // Arrange
+      const dto = { userId: 'user-1', currency: 'USD', limit: 5 };
+      (manager.findOne as jest.Mock).mockResolvedValueOnce(null);
 
+      // Act
+      const result = await service.getBalance(dto);
+
+      // Assert
       expect(result).toEqual({
         userId: 'user-1',
         currency: 'USD',
         balance: 0,
         operations: [],
       });
+      expect(manager.find).not.toHaveBeenCalled();
     });
 
-    it('returns balance and operations for existing wallet', async () => {
-      (manager.findOne as jest.Mock).mockResolvedValueOnce({
+    it('должен возвращать баланс и операции для существующего кошелька', async () => {
+      // Arrange
+      const dto = { userId: 'user-1', currency: 'USD', limit: 10 };
+      const wallet = {
         id: 1,
         userId: 'user-1',
         currency: 'USD',
         balance: 300,
-      });
-
-      (manager.find as jest.Mock) = jest.fn().mockResolvedValueOnce([
+      };
+      const operations = [
         {
-          type: 'charge',
+          type: 'charge' as const,
           amount: 50,
           reason: 'purchase',
           idempotencyKey: 'op-2',
@@ -300,26 +406,69 @@ describe('PayService', () => {
           createdAt: NOW,
         },
         {
-          type: 'topup',
+          type: 'topup' as const,
           amount: 350,
           reason: 'deposit',
           idempotencyKey: 'op-1',
           balanceAfter: 350,
           createdAt: new Date('2026-03-11T11:00:00Z'),
         },
-      ]);
+      ];
+      (manager.findOne as jest.Mock).mockResolvedValueOnce(wallet);
+      (manager.find as jest.Mock).mockResolvedValueOnce(operations);
 
-      const result = await service.getBalance({
-        userId: 'user-1',
-        currency: 'USD',
-        limit: 10,
-      });
+      // Act
+      const result = await service.getBalance(dto);
 
+      // Assert
       expect(result.userId).toBe('user-1');
+      expect(result.currency).toBe('USD');
       expect(result.balance).toBe(300);
       expect(result.operations).toHaveLength(2);
       expect(result.operations[0].type).toBe('charge');
+      expect(result.operations[0].amount).toBe(50);
       expect(result.operations[1].type).toBe('topup');
+      expect(result.operations[1].createdAt).toBe(
+        operations[1].createdAt.toISOString(),
+      );
+    });
+
+    it('должен вызывать startTransaction с REPEATABLE READ', async () => {
+      // Arrange
+      (manager.findOne as jest.Mock).mockResolvedValueOnce(null);
+      const queryRunner = dataSource.createQueryRunner();
+      const startSpy = queryRunner.startTransaction as jest.Mock;
+
+      // Act
+      await service.getBalance({
+        userId: 'user-1',
+        currency: 'USD',
+        limit: 5,
+      });
+
+      // Assert
+      expect(startSpy).toHaveBeenCalledWith('REPEATABLE READ');
+    });
+
+    it('должен откатывать транзакцию и вызывать release при ошибке', async () => {
+      // Arrange
+      (manager.findOne as jest.Mock).mockRejectedValueOnce(
+        new Error('Read error'),
+      );
+      const queryRunner = dataSource.createQueryRunner();
+      const rollbackSpy = queryRunner.rollbackTransaction as jest.Mock;
+      const releaseSpy = queryRunner.release as jest.Mock;
+
+      // Act & Assert
+      await expect(
+        service.getBalance({
+          userId: 'user-1',
+          currency: 'USD',
+          limit: 5,
+        }),
+      ).rejects.toThrow('Read error');
+      expect(rollbackSpy).toHaveBeenCalledTimes(1);
+      expect(releaseSpy).toHaveBeenCalledTimes(1);
     });
   });
 });
