@@ -371,7 +371,7 @@ describe('PayService', () => {
   describe('getBalance', () => {
     it('должен возвращать balance 0 и пустой массив операций при отсутствии кошелька', async () => {
       // Arrange
-      const dto = { userId: 'user-1', currency: 'USD', limit: 5 };
+      const dto = { userId: 'user-1', limit: 5 };
       (manager.findOne as jest.Mock).mockResolvedValueOnce(null);
 
       // Act
@@ -380,7 +380,7 @@ describe('PayService', () => {
       // Assert
       expect(result).toEqual({
         userId: 'user-1',
-        currency: 'USD',
+        currency: '',
         balance: 0,
         operations: [],
       });
@@ -389,7 +389,7 @@ describe('PayService', () => {
 
     it('должен возвращать баланс и операции для существующего кошелька', async () => {
       // Arrange
-      const dto = { userId: 'user-1', currency: 'USD', limit: 10 };
+      const dto = { userId: 'user-1', limit: 10 };
       const wallet = {
         id: 1,
         userId: 'user-1',
@@ -442,7 +442,6 @@ describe('PayService', () => {
       // Act
       await service.getBalance({
         userId: 'user-1',
-        currency: 'USD',
         limit: 5,
       });
 
@@ -463,7 +462,6 @@ describe('PayService', () => {
       await expect(
         service.getBalance({
           userId: 'user-1',
-          currency: 'USD',
           limit: 5,
         }),
       ).rejects.toThrow('Read error');
