@@ -3,7 +3,6 @@ import { DataSource, EntityManager } from 'typeorm';
 import { TransactionsService } from '@transactions/transactions.service';
 import { InsufficientFundsException } from '@transactions/errors/insufficient-funds.exception';
 import { LimitExceededException } from '@transactions/errors/limit-exceeded.exception';
-import { TestTable } from '@transactions/entities/test-table.entity';
 
 const NOW = new Date('2026-03-11T12:00:00Z');
 
@@ -66,7 +65,6 @@ describe('TransactionsService', () => {
       providers: [
         TransactionsService,
         { provide: DataSource, useValue: dataSource },
-        TestTable,
       ],
     }).compile();
 
