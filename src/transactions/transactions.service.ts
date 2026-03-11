@@ -1,16 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { QueryFailedError } from 'typeorm';
-import { BalanceResponseDto } from './dto/balance-response.dto';
-import { ChargeDto } from './dto/charge.dto';
-import { GetBalanceDto } from './dto/get-balance.dto';
-import { TopupDto } from './dto/topup.dto';
-import { WalletOperationDto } from './dto/wallet-operation.dto';
-import { WalletOperationResultDto } from './dto/wallet-operation-result.dto';
-import { Wallet } from './entities/wallet.entity';
-import { WalletOperation } from './entities/wallet-operation.entity';
-import { InsufficientFundsException } from './errors/insufficient-funds.exception';
-import { LimitExceededException } from './errors/limit-exceeded.exception';
+import { BalanceResponseDto } from '@transactions/dto/balance-response.dto';
+import { ChargeDto } from '@transactions/dto/charge.dto';
+import { GetBalanceDto } from '@transactions/dto/get-balance.dto';
+import { TopupDto } from '@transactions/dto/topup.dto';
+import { WalletOperationDto } from '@transactions/dto/wallet-operation.dto';
+import { WalletOperationResultDto } from '@transactions/dto/wallet-operation-result.dto';
+import { Wallet } from '@transactions/entities/wallet.entity';
+import { WalletOperation } from '@transactions/entities/wallet-operation.entity';
+import { InsufficientFundsException } from '@transactions/errors/insufficient-funds.exception';
+import { LimitExceededException } from '@transactions/errors/limit-exceeded.exception';
 
 const DAILY_CHARGE_LIMIT = 10_000;
 

@@ -1,9 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource, EntityManager } from 'typeorm';
-import { TransactionsService } from '../transactions.service';
-import { InsufficientFundsException } from '../errors/insufficient-funds.exception';
-import { LimitExceededException } from '../errors/limit-exceeded.exception';
-import { TestTable } from '../entities/test-table.entity';
+import { TransactionsService } from '@transactions/transactions.service';
+import { InsufficientFundsException } from '@transactions/errors/insufficient-funds.exception';
+import { LimitExceededException } from '@transactions/errors/limit-exceeded.exception';
+import { TestTable } from '@transactions/entities/test-table.entity';
 
 const NOW = new Date('2026-03-11T12:00:00Z');
 

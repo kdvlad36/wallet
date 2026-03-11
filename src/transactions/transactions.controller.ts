@@ -1,8 +1,8 @@
 import { Body, Controller, Get, Post, Query } from '@nestjs/common';
-import { TransactionsService } from './transactions.service';
-import { ChargeDto } from './dto/charge.dto';
-import { GetBalanceDto } from './dto/get-balance.dto';
-import { TopupDto } from './dto/topup.dto';
+import { TransactionsService } from '@transactions/transactions.service';
+import { ChargeDto } from '@transactions/dto/charge.dto';
+import { GetBalanceDto } from '@transactions/dto/get-balance.dto';
+import { TopupDto } from '@transactions/dto/topup.dto';
 
 @Controller()
 export class TransactionsController {

@@ -5,7 +5,7 @@ import {
   PrimaryGeneratedColumn,
   Unique,
 } from 'typeorm';
-import { WalletOperation } from './wallet-operation.entity';
+import { WalletOperation } from '@transactions/entities/wallet-operation.entity';
 
 @Entity('wallets')
 @Unique('UQ_wallet_user_currency', ['userId', 'currency'])
