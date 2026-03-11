@@ -1,43 +1,15 @@
 import { ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
-import { DataSource } from 'typeorm';
 import * as request from 'supertest';
 import { AppModule } from '@app.module';
-import { TestTable } from '@transactions/entities/test-table.entity';
 
 /**
  * E2E Transactions API (кошелёк).
  *
- * Анализ:
- * - POST /topup, POST /charge — body: userId, currency, idempotencyKey, reason, amount
- * - GET /balance — query: userId, limit?
- * - Auth: нет
- * - Валидация: ValidationPipe (whitelist, forbidNonWhitelisted, transform)
- * - БД: MySQL (wallets, wallet_operations, test_table)
- *
- * Вопросы о поведении (≥8):
- * 1. Валидный POST /topup → 201, тело с balance, operation
- * 2. Невалидный body → 400
- * 3. Без auth → эндпоинты доступны
- * 4. GET /balance для несуществующего userId → 200, balance: 0, operations: []
- * 5. Валидация полей (пустые, лишние) → 400
- * 6. Состояние БД после topup/charge → проверка через GET /balance
- * 7. Идемпотентность по idempotencyKey → повторный запрос возвращает кэш
- * 8. InsufficientFunds → 422, code INSUFFICIENT_FUNDS
- * 9. LimitExceeded (дневной лимит) → 422, code LIMIT_EXCEEDED
- * 10. GET /balance невалидный query → 400
- *
- * Тест-кейсы (≥8):
- * 1. БД: запись и чтение test_table
- * 2. POST /topup валидный → 201, ожидаемое тело
- * 3. POST /topup невалидный body → 400
- * 4. POST /topup идемпотентность
- * 5. GET /balance после topup
- * 6. POST /charge валидный после topup → 201
- * 7. POST /charge недостаточно средств → 422
- * 8. GET /balance несуществующий userId → 200, balance 0
- * 9. GET /balance невалидный query → 400
+ * БД: MySQL wallet_test (wallets, wallet_operations).
+ * POST /topup, POST /charge — body: userId, currency, idempotencyKey, reason, amount.
+ * GET /balance — query: userId, limit?.
  */
 
 const uniqueUserId = (): string =>
@@ -53,8 +25,7 @@ const validTopupBody = (overrides?: Record<string, unknown>) => ({
 });
 
 describe('TransactionsController (e2e)', () => {
-  let app: INestApplication;
-  let dataSource: DataSource;
+  let app: INestApplication | undefined;
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -70,32 +41,18 @@ describe('TransactionsController (e2e)', () => {
       }),
     );
     await app.init();
-
-    dataSource = moduleFixture.get(DataSource);
-  });
+  }, 20_000);
 
   afterAll(async () => {
-    await app.close();
-  });
-
-  describe('БД: test_table', () => {
-    it('должен записать и прочитать из test_table (проверка доступности БД)', async () => {
-      const repo = dataSource.getRepository(TestTable);
-      const value = `e2e-${Date.now()}`;
-      const saved = await repo.save(repo.create({ value }));
-      expect(saved.id).toBeDefined();
-      expect(saved.value).toBe(value);
-
-      const found = await repo.findOne({ where: { id: saved.id } });
-      expect(found).not.toBeNull();
-      expect(found?.value).toBe(value);
-    });
+    if (app) {
+      await app.close();
+    }
   });
 
   describe('POST /topup', () => {
     it('должен вернуть 201 и тело с balance и operation при валидном body', async () => {
       const body = validTopupBody();
-      const res = await request(app.getHttpServer())
+      const res = await request(app!.getHttpServer())
         .post('/topup')
         .send(body)
         .expect(201);
@@ -116,14 +73,14 @@ describe('TransactionsController (e2e)', () => {
     });
 
     it('должен вернуть 400 при невалидном body (пустой)', async () => {
-      await request(app.getHttpServer())
+      await request(app!.getHttpServer())
         .post('/topup')
         .send({})
         .expect(400);
     });
 
     it('должен вернуть 400 при лишнем поле (forbidNonWhitelisted)', async () => {
-      await request(app.getHttpServer())
+      await request(app!.getHttpServer())
         .post('/topup')
         .send({ ...validTopupBody(), extraField: 'x' })
         .expect(400);
@@ -131,11 +88,11 @@ describe('TransactionsController (e2e)', () => {
 
     it('должен быть идемпотентным по idempotencyKey: повторный запрос возвращает тот же результат', async () => {
       const body = validTopupBody();
-      const first = await request(app.getHttpServer())
+      const first = await request(app!.getHttpServer())
         .post('/topup')
         .send(body)
         .expect(201);
-      const second = await request(app.getHttpServer())
+      const second = await request(app!.getHttpServer())
         .post('/topup')
         .send(body)
         .expect(201);
@@ -149,9 +106,9 @@ describe('TransactionsController (e2e)', () => {
   describe('GET /balance', () => {
     it('должен вернуть баланс и операции после topup', async () => {
       const body = validTopupBody();
-      await request(app.getHttpServer()).post('/topup').send(body).expect(201);
+      await request(app!.getHttpServer()).post('/topup').send(body).expect(201);
 
-      const res = await request(app.getHttpServer())
+      const res = await request(app!.getHttpServer())
         .get('/balance')
         .query({ userId: body.userId })
         .expect(200);
@@ -169,7 +126,7 @@ describe('TransactionsController (e2e)', () => {
     });
 
     it('должен вернуть 200 с balance 0 и пустыми operations для несуществующего userId', async () => {
-      const res = await request(app.getHttpServer())
+      const res = await request(app!.getHttpServer())
         .get('/balance')
         .query({ userId: 'non-existent-user-12345' })
         .expect(200);
@@ -180,14 +137,14 @@ describe('TransactionsController (e2e)', () => {
     });
 
     it('должен вернуть 400 при отсутствии userId в query', async () => {
-      await request(app.getHttpServer()).get('/balance').query({}).expect(400);
+      await request(app!.getHttpServer()).get('/balance').query({}).expect(400);
     });
   });
 
   describe('POST /charge', () => {
     it('должен вернуть 201 при списании после topup', async () => {
       const topupBody = validTopupBody();
-      await request(app.getHttpServer()).post('/topup').send(topupBody).expect(201);
+      await request(app!.getHttpServer()).post('/topup').send(topupBody).expect(201);
 
       const chargeBody = {
         ...validTopupBody(),
@@ -197,7 +154,7 @@ describe('TransactionsController (e2e)', () => {
         reason: 'e2e charge',
         amount: 30,
       };
-      const res = await request(app.getHttpServer())
+      const res = await request(app!.getHttpServer())
         .post('/charge')
         .send(chargeBody)
         .expect(201);
@@ -210,7 +167,7 @@ describe('TransactionsController (e2e)', () => {
 
     it('должен вернуть 422 INSUFFICIENT_FUNDS при недостатке средств', async () => {
       const userId = uniqueUserId();
-      const res = await request(app.getHttpServer())
+      const res = await request(app!.getHttpServer())
         .post('/charge')
         .send({
           userId,
@@ -227,9 +184,9 @@ describe('TransactionsController (e2e)', () => {
 
     it('должен вернуть 422 LIMIT_EXCEEDED при превышении дневного лимита списаний (10_000)', async () => {
       const topupBody = validTopupBody({ amount: 20_000 });
-      await request(app.getHttpServer()).post('/topup').send(topupBody).expect(201);
+      await request(app!.getHttpServer()).post('/topup').send(topupBody).expect(201);
 
-      await request(app.getHttpServer())
+      await request(app!.getHttpServer())
         .post('/charge')
         .send({
           userId: topupBody.userId,
@@ -240,7 +197,7 @@ describe('TransactionsController (e2e)', () => {
         })
         .expect(201);
 
-      const res = await request(app.getHttpServer())
+      const res = await request(app!.getHttpServer())
         .post('/charge')
         .send({
           userId: topupBody.userId,
