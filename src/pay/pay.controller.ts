@@ -1,34 +1,25 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query } from '@nestjs/common';
 import { PayService } from './pay.service';
-import { CreatePayDto } from './dto/create-pay.dto';
-import { UpdatePayDto } from './dto/update-pay.dto';
+import { ChargeDto } from './dto/charge.dto';
+import { GetBalanceDto } from './dto/get-balance.dto';
+import { TopupDto } from './dto/topup.dto';
 
-@Controller('pay')
+@Controller()
 export class PayController {
   constructor(private readonly payService: PayService) {}
 
-  @Post()
-  create(@Body() createPayDto: CreatePayDto) {
-    return this.payService.create(createPayDto);
+  @Post('topup')
+  topup(@Body() topupDto: TopupDto) {
+    return this.payService.topup(topupDto);
   }
 
-  @Get()
-  findAll() {
-    return this.payService.findAll();
+  @Post('charge')
+  charge(@Body() chargeDto: ChargeDto) {
+    return this.payService.charge(chargeDto);
   }
 
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.payService.findOne(+id);
-  }
-
-  @Patch(':id')
-  update(@Param('id') id: string, @Body() updatePayDto: UpdatePayDto) {
-    return this.payService.update(+id, updatePayDto);
-  }
-
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.payService.remove(+id);
+  @Get('balance')
+  getBalance(@Query() getBalanceDto: GetBalanceDto) {
+    return this.payService.getBalance(getBalanceDto);
   }
 }

@@ -1,26 +1,53 @@
 import { Injectable } from '@nestjs/common';
-import { CreatePayDto } from './dto/create-pay.dto';
-import { UpdatePayDto } from './dto/update-pay.dto';
+import { BalanceResponseDto } from './dto/balance-response.dto';
+import { ChargeDto } from './dto/charge.dto';
+import { GetBalanceDto } from './dto/get-balance.dto';
+import { TopupDto } from './dto/topup.dto';
+import { WalletAmountOperationDto } from './dto/wallet-amount-operation.dto';
+import {
+  WalletOperationDto,
+  WalletOperationType,
+} from './dto/wallet-operation.dto';
+import { WalletOperationResultDto } from './dto/wallet-operation-result.dto';
 
 @Injectable()
 export class PayService {
-  create(createPayDto: CreatePayDto) {
-    return 'This action adds a new pay';
+  topup(topupDto: TopupDto): WalletOperationResultDto {
+    return this.buildOperationResult('topup', topupDto, topupDto.amount);
   }
 
-  findAll() {
-    return `This action returns all pay`;
+  charge(chargeDto: ChargeDto): WalletOperationResultDto {
+    return this.buildOperationResult('charge', chargeDto, 0);
   }
 
-  findOne(id: number) {
-    return `This action returns a #${id} pay`;
+  getBalance(getBalanceDto: GetBalanceDto): BalanceResponseDto {
+    return {
+      userId: getBalanceDto.userId,
+      currency: getBalanceDto.currency,
+      balance: 0,
+      operations: [],
+    };
   }
 
-  update(id: number, updatePayDto: UpdatePayDto) {
-    return `This action updates a #${id} pay`;
-  }
+  private buildOperationResult(
+    type: WalletOperationType,
+    operationDto: WalletAmountOperationDto,
+    balance: number,
+  ): WalletOperationResultDto {
+    const operation: WalletOperationDto = {
+      type,
+      amount: operationDto.amount,
+      reason: operationDto.reason,
+      idempotencyKey: operationDto.idempotencyKey,
+      createdAt: new Date().toISOString(),
+      balanceAfter: balance,
+    };
 
-  remove(id: number) {
-    return `This action removes a #${id} pay`;
+    return {
+      userId: operationDto.userId,
+      currency: operationDto.currency,
+      balance,
+      operation,
+    };
   }
 }
