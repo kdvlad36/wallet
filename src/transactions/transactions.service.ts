@@ -24,7 +24,7 @@ const MYSQL_DUPLICATE_ENTRY_ERRNO = 1062;
  * Операции topup и charge выполняются в транзакции с pessimistic write lock.
  */
 @Injectable()
-export class PayService {
+export class TransactionsService {
   constructor(private readonly dataSource: DataSource) {}
 
   /**
@@ -229,13 +229,17 @@ export class PayService {
     manager: EntityManager,
     wallet: Wallet,
     type: 'topup' | 'charge',
-    payload: { amount: number; reason: string; idempotencyKey: string },
+    transactionsload: {
+      amount: number;
+      reason: string;
+      idempotencyKey: string;
+    },
   ): Promise<WalletOperation> {
     const operation = manager.create(WalletOperation, {
       type,
-      amount: payload.amount,
-      reason: payload.reason,
-      idempotencyKey: payload.idempotencyKey,
+      amount: transactionsload.amount,
+      reason: transactionsload.reason,
+      idempotencyKey: transactionsload.idempotencyKey,
       balanceAfter: wallet.balance,
       wallet,
     });

@@ -4,10 +4,10 @@ import { INestApplication } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import * as request from 'supertest';
 import { AppModule } from '../src/app.module';
-import { TestTable } from '../src/pay/entities/test-table.entity';
+import { TestTable } from '../src/transactions/entities/test-table.entity';
 
 /**
- * E2E Pay API (кошелёк).
+ * E2E Transactions API (кошелёк).
  *
  * Анализ:
  * - POST /topup, POST /charge — body: userId, currency, idempotencyKey, reason, amount
@@ -52,7 +52,7 @@ const validTopupBody = (overrides?: Record<string, unknown>) => ({
   ...overrides,
 });
 
-describe('PayController (e2e)', () => {
+describe('TransactionsController (e2e)', () => {
   let app: INestApplication;
   let dataSource: DataSource;
 

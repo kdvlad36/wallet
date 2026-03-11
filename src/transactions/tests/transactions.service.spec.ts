@@ -1,8 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource, EntityManager } from 'typeorm';
-import { PayService } from '../pay.service';
+import { TransactionsService } from '../transactions.service';
 import { InsufficientFundsException } from '../errors/insufficient-funds.exception';
 import { LimitExceededException } from '../errors/limit-exceeded.exception';
+import { TestTable } from '../entities/test-table.entity';
 
 const NOW = new Date('2026-03-11T12:00:00Z');
 
@@ -52,8 +53,8 @@ function createMockDataSource(manager: jest.Mocked<EntityManager>) {
   };
 }
 
-describe('PayService', () => {
-  let service: PayService;
+describe('TransactionsService', () => {
+  let service: TransactionsService;
   let manager: jest.Mocked<EntityManager>;
   let dataSource: { createQueryRunner: jest.Mock };
 
@@ -62,10 +63,14 @@ describe('PayService', () => {
     dataSource = createMockDataSource(manager);
 
     const module: TestingModule = await Test.createTestingModule({
-      providers: [PayService, { provide: DataSource, useValue: dataSource }],
+      providers: [
+        TransactionsService,
+        { provide: DataSource, useValue: dataSource },
+        TestTable,
+      ],
     }).compile();
 
-    service = module.get<PayService>(PayService);
+    service = module.get<TransactionsService>(TransactionsService);
   });
 
   afterEach(() => {
@@ -265,9 +270,9 @@ describe('PayService', () => {
       const managerWithHighDaily = createMockManager(9990);
       const ds = createMockDataSource(managerWithHighDaily);
       const module: TestingModule = await Test.createTestingModule({
-        providers: [PayService, { provide: DataSource, useValue: ds }],
+        providers: [TransactionsService, { provide: DataSource, useValue: ds }],
       }).compile();
-      const svc = module.get<PayService>(PayService);
+      const svc = module.get<TransactionsService>(TransactionsService);
 
       (managerWithHighDaily.findOne as jest.Mock)
         .mockResolvedValueOnce(null)
@@ -323,9 +328,9 @@ describe('PayService', () => {
       const managerAtLimit = createMockManager(9975);
       const ds = createMockDataSource(managerAtLimit);
       const module: TestingModule = await Test.createTestingModule({
-        providers: [PayService, { provide: DataSource, useValue: ds }],
+        providers: [TransactionsService, { provide: DataSource, useValue: ds }],
       }).compile();
-      const svc = module.get<PayService>(PayService);
+      const svc = module.get<TransactionsService>(TransactionsService);
 
       (managerAtLimit.findOne as jest.Mock)
         .mockResolvedValueOnce(null)

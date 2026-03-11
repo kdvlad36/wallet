@@ -3,12 +3,12 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { TestTable } from './entities/test-table.entity';
 import { Wallet } from './entities/wallet.entity';
 import { WalletOperation } from './entities/wallet-operation.entity';
-import { PayController } from './pay.controller';
-import { PayService } from './pay.service';
+import { TransactionsController } from './transactions.controller';
+import { TransactionsService } from './transactions.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Wallet, WalletOperation, TestTable])],
-  controllers: [PayController],
-  providers: [PayService],
+  controllers: [TransactionsController],
+  providers: [TransactionsService],
 })
-export class PayModule {}
+export class TransactionsModule {}
