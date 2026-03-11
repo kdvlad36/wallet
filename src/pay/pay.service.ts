@@ -204,9 +204,10 @@ export class PayService {
       take: dto.limit,
     });
 
-    const mappedOperations = operations.map(
-      this.toOperationDto,
-    );
+    const mappedOperations: WalletOperationDto[] = [];
+    for (const op of operations) {
+      mappedOperations.push(this.toOperationDto(op));
+    }
 
     return {
       userId: wallet.userId,
