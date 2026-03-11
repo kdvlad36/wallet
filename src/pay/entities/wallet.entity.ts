@@ -4,7 +4,6 @@ import {
   OneToMany,
   PrimaryGeneratedColumn,
   Unique,
-  VersionColumn,
 } from 'typeorm';
 import { WalletOperation } from './wallet-operation.entity';
 
@@ -22,9 +21,6 @@ export class Wallet {
 
   @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
   balance: number;
-
-  @VersionColumn()
-  version: number;
 
   @OneToMany(() => WalletOperation, (op) => op.wallet)
   operations: WalletOperation[];

@@ -28,27 +28,37 @@ export class PayService {
   constructor(private readonly dataSource: DataSource) {}
 
   /**
+   * Выполняет переданную работу в транзакции.
+   * При ошибке — откат; runner всегда освобождается в finally.
+   */
+  private async runInTransaction<T>(
+    work: (manager: EntityManager) => Promise<T>,
+    isolationLevel?: 'REPEATABLE READ',
+  ): Promise<T> {
+    const runner = this.dataSource.createQueryRunner();
+    await runner.connect();
+    await runner.startTransaction(isolationLevel);
+
+    try {
+      const result = await work(runner.manager);
+      await runner.commitTransaction();
+      return result;
+    } catch (error) {
+      await runner.rollbackTransaction();
+      throw error;
+    } finally {
+      await runner.release();
+    }
+  }
+
+  /**
    * Пополняет кошелёк пользователя.
    *
    * Идемпотентно по `idempotencyKey` — повторный вызов возвращает
    * кэшированный результат без изменения баланса.
    */
   async topup(dto: TopupDto): Promise<WalletOperationResultDto> {
-    const queryRunner = this.dataSource.createQueryRunner();
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
-
-    try {
-      const result = await this.executeTopup(dto, queryRunner.manager);
-      await queryRunner.commitTransaction();
-
-      return result;
-    } catch (error) {
-      await queryRunner.rollbackTransaction();
-      throw error;
-    } finally {
-      await queryRunner.release();
-    }
+    return this.runInTransaction((manager) => this.executeTopup(dto, manager));
   }
 
   /** Бизнес-логика topup внутри транзакции. */
@@ -95,21 +105,7 @@ export class PayService {
    * Проверяет достаточность баланса и дневной лимит списаний.
    */
   async charge(dto: ChargeDto): Promise<WalletOperationResultDto> {
-    const queryRunner = this.dataSource.createQueryRunner();
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
-
-    try {
-      const result = await this.executeCharge(dto, queryRunner.manager);
-      await queryRunner.commitTransaction();
-
-      return result;
-    } catch (error) {
-      await queryRunner.rollbackTransaction();
-      throw error;
-    } finally {
-      await queryRunner.release();
-    }
+    return this.runInTransaction((manager) => this.executeCharge(dto, manager));
   }
 
   /** Бизнес-логика charge внутри транзакции. */
@@ -167,21 +163,10 @@ export class PayService {
    * для консистентного снимка.
    */
   async getBalance(dto: GetBalanceDto): Promise<BalanceResponseDto> {
-    const queryRunner = this.dataSource.createQueryRunner();
-    await queryRunner.connect();
-    await queryRunner.startTransaction('REPEATABLE READ');
-
-    try {
-      const result = await this.executeGetBalance(dto, queryRunner.manager);
-      await queryRunner.commitTransaction();
-
-      return result;
-    } catch (error) {
-      await queryRunner.rollbackTransaction();
-      throw error;
-    } finally {
-      await queryRunner.release();
-    }
+    return this.runInTransaction(
+      (manager) => this.executeGetBalance(dto, manager),
+      'REPEATABLE READ',
+    );
   }
 
   /** Бизнес-логика getBalance внутри транзакции. */
@@ -208,17 +193,23 @@ export class PayService {
       take: dto.limit,
     });
 
-    const mappedOperations: WalletOperationDto[] = [];
-    for (const op of operations) {
-      mappedOperations.push(this.toOperationDto(op));
-    }
-
     return {
       userId: wallet.userId,
       currency: wallet.currency,
       balance: Number(wallet.balance),
-      operations: mappedOperations,
+      operations: this.mapOperationsToDtos(operations),
     };
+  }
+
+  /** Маппинг списка операций entity → DTO. */
+  private mapOperationsToDtos(
+    operations: WalletOperation[],
+  ): WalletOperationDto[] {
+    const result: WalletOperationDto[] = [];
+    for (const op of operations) {
+      result.push(this.toOperationDto(op));
+    }
+    return result;
   }
 
   /** Маппинг одной операции entity → DTO. */
