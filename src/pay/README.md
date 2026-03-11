@@ -50,14 +50,23 @@
 ## 6. Публичный API
 
 ### Service
-- `PayService.topup()`
-- `PayService.charge()`
-- `PayService.getBalance()`
+- `PayService.topup(topupDto: TopupDto): WalletOperationResultDto`
+- `PayService.charge(chargeDto: ChargeDto): WalletOperationResultDto`
+- `PayService.getBalance(getBalanceDto: GetBalanceDto): BalanceResponseDto`
 
 ### Controller
 - `POST /topup`
 - `POST /charge`
 - `GET /balance`
+
+### Request DTO
+- `TopupDto`: `userId`, `currency`, `idempotencyKey`, `reason`, `amount > 0`
+- `ChargeDto`: `userId`, `currency`, `idempotencyKey`, `reason`, `amount > 0`
+- `GetBalanceDto`: `userId`, `currency`, `limit >= 1` для количества последних операций
+
+### Response DTO
+- `WalletOperationResultDto`: `userId`, `currency`, `balance`, `operation`
+- `BalanceResponseDto`: `userId`, `currency`, `balance`, `operations[]`
 
 ---
 
