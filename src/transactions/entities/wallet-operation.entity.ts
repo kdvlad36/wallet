@@ -6,7 +6,7 @@ import {
   ManyToOne,
   PrimaryGeneratedColumn,
 } from 'typeorm';
-import { Wallet } from './wallet.entity';
+import { Wallet } from '@transactions/entities/wallet.entity';
 
 @Entity('wallet_operations')
 export class WalletOperation {

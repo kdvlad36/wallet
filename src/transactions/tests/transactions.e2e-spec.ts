@@ -3,8 +3,8 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import * as request from 'supertest';
-import { AppModule } from '../src/app.module';
-import { TestTable } from '../src/transactions/entities/test-table.entity';
+import { AppModule } from '@app.module';
+import { TestTable } from '@transactions/entities/test-table.entity';
 
 /**
  * E2E Transactions API (кошелёк).
