@@ -82,3 +82,7 @@ npm run test:all
 # покрытие
 npm run test:cov
 ```
+
+## Лицензия
+
+[MITNC-1.0](LICENSE)
